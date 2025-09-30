@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>踩地雷 - Minesweeper</title>
+    <!-- 載入 Tailwind CSS 和 Font Awesome 圖示庫 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        /* 使用 Inter 字體 */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+
+        /* 遊戲棋盤網格樣式：經典 3D 邊框效果 */
+        #board {
+            display: grid;
+            gap: 1px;
+            background-color: #a7a7a7; /* 網格線顏色 */
+            border: 8px solid #a7a7a7;
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5); /* 內陰影模擬凹陷感 */
+            margin: 0 auto;
+            max-width: 100%;
+            overflow: hidden; 
+        }
+
+        .cell {
+            width: 100%;
+            padding-top: 100%; /* 1:1 比例 */
+            position: relative;
+            cursor: pointer;
+            user-select: none;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: 700;
+            font-size: 1.25rem; 
+            transition: background-color 0.1s;
+        }
+
+        /* 未翻開的格子：凸起按鈕效果 */
+        .cell-unrevealed {
+            background-color: #d1d1d1;
+            border: 3px solid;
+            border-color: #fff #8c8c8c #8c8c8c #fff; /* 經典上白左白，下灰右灰 */
+            box-shadow: 
+                0 0 0 1px #8c8c8c,
+                0 0 0 2px #fff;
+        }
+
+        /* 按下時：模擬凹陷 */
+        .cell-unrevealed:active {
+            border-color: #8c8c8c #fff #fff #8c8c8c;
+            box-shadow: none;
+        }
+
+        /* 翻開的格子：凹陷效果 */
+        .cell-revealed {
+            background-color: #e5e5e5;
+            border: 1px solid #a7a7a7;
+            box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.1);
+            color: #1f2937;
+        }
+
+        /* 數字顏色對應 (Minesweeper 經典色碼) */
+        .cell-num-1 { color: #0000ff; }
+        .cell-num-2 { color: #008000; }
+        .cell-num-3 { color: #ff0000; }
+        .cell-num-4 { color: #000080; }
+        .cell-num-5 { color: #800000; }
+        .cell-num-6 { color: #008080; }
+        .cell-num-7 { color: #000000; }
+        .cell-num-8 { color: #808080; }
+
+        /* 標記：旗子 */
+        .cell-flag {
+            color: #ff0000;
+            font-size: 1.25rem;
+        }
+
+        /* 標記：問號 */
+        .cell-question {
+            color: #3b82f6;
+            font-size: 1.25rem;
+        }
+
+        /* 遊戲結束時顯示的地雷 */
+        .cell-mine {
+            background-color: #e5e5e5;
+            color: #1f2937;
+            font-size: 1.25rem;
+        }
+
+        /* 爆炸地雷 */
+        .cell-exploded {
+            background-color: #ff4747; /* 鮮紅色 */
+            color: #ffffff;
+            border: 1px solid #a7a7a7;
+        }
+        
+        /* 勝利時自動標記的地雷 (綠色對勾) */
+        .cell-safe-mine {
+            background-color: #bbf7d0; /* 淺綠色 */
+            color: #16a34a;
+        }
+
+        /* 內容居中 helper */
+        .cell-content {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 行動版字體調整 */
+        @media (max-width: 640px) {
+            .cell {
+                font-size: 1rem;
+            }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 bg-gray-100 min-h-screen flex flex-col items-center">
+
+    <div class="w-full max-w-4xl">
+        <h1 class="text-4xl font-bold text-gray-800 mb-6 text-center">💣 踩地雷 💣</h1>
+
+        <!-- 遊戲面板/控制區 -->
+        <div class="bg-white p-4 sm:p-6 rounded-xl shadow-2xl mb-8">
+            
+            <!-- 狀態顯示區 (雷數計數器與計時器) -->
+            <div class="flex justify-between items-center bg-gray-200 p-3 rounded-lg mb-4 shadow-inner">
+                <div id="mine-counter" class="text-3xl font-mono text-red-600 bg-gray-800 py-1 px-3 rounded-md shadow-md">000</div>
+                
+                <button id="restart-button" class="text-3xl p-1 rounded-full bg-yellow-400 hover:bg-yellow-500 transition duration-150 shadow-lg active:shadow-inner active:bg-yellow-600" title="重新開始">
+                    <i class="fas fa-smile"></i>
+                </button>
+                
+                <div id="timer" class="text-3xl font-mono text-green-600 bg-gray-800 py-1 px-3 rounded-md shadow-md">000</div>
+            </div>
+
+            <!-- 難度選擇 -->
+            <div class="flex flex-wrap gap-2 justify-center mb-4">
+                <!-- 預設難度按鈕。使用 ring-4 和 ring-yellow-400 來標示當前選中的難度 -->
+                <button data-level="easy" class="level-btn bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg transition">初級 (9x9, 10)</button>
+                <button data-level="medium" class="level-btn bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-lg transition">中級 (16x16, 40)</button>
+                <button data-level="hard" class="level-btn bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition">高級 (30x16, 99)</button>
+                <button data-level="custom" class="level-btn bg-gray-500 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg transition">自訂</button>
+            </div>
+
+            <!-- 自訂設定區：初始隱藏 -->
+            <div id="custom-settings" class="hidden p-4 bg-gray-100 rounded-lg mb-4 transition-all duration-300">
+                <div class="grid grid-cols-3 gap-4">
+                    <div>
+                        <label for="custom-rows" class="block text-sm font-medium text-gray-700">行 (Rows, 5-40):</label>
+                        <input type="number" id="custom-rows" min="5" max="40" value="16" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 text-center focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label for="custom-cols" class="block text-sm font-medium text-gray-700">列 (Cols, 5-40):</label>
+                        <input type="number" id="custom-cols" min="5" max="40" value="16" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 text-center focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label for="custom-mines" class="block text-sm font-medium text-gray-700">地雷數 (Mines, Max 90%):</label>
+                        <input type="number" id="custom-mines" min="1" max="500" value="40" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 text-center focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                </div>
+                <button id="apply-custom" class="mt-4 w-full bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-2 rounded-lg transition">套用自訂設定</button>
+            </div>
+
+            <!-- 遊戲結果訊息 -->
+            <p id="game-status" class="text-xl font-bold text-center text-gray-700 min-h-[1.5rem]"></p>
+
+        </div>
+        
+        <!-- 遊戲棋盤區 -->
+        <div id="board" class="p-2 sm:p-4 rounded-xl transition-all duration-300 overflow-x-auto">
+            <!-- 棋盤格子將由 JS 插入 -->
+        </div>
+        
+        <!-- 遊戲方法說明 -->
+        <div id="game-instructions" class="mt-8 p-6 bg-white rounded-xl shadow-lg border border-gray-200">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">遊戲方法 (How to Play)</h2>
+            <div class="space-y-3 text-gray-700">
+                <p>踩地雷是一款邏輯解謎遊戲，目標是找出所有地雷而不引爆它們。</p>
+                <ul class="list-disc list-inside space-y-2">
+                    <li><strong class="text-blue-600">左鍵點擊 (或點擊)：</strong> 翻開格子。點擊數字格或雙擊已翻開的數字格可觸發**快速展開 (Chord)**。</li>
+                    <li><strong class="text-red-600">右鍵 / 長按：</strong> 用來標記格子。標記順序為：<i class="fas fa-flag text-red-600"></i> **旗子** $\rightarrow$ **? 問號** $\rightarrow$ **清除**。
+                        <span class="text-sm block ml-4 text-gray-500">（在手機或平板上，請使用**長按約 0.5 秒**來標記旗子。）</span>
+                    </li>
+                    <li><strong class="text-green-600">快速展開 (Chord)：</strong> 當一個已翻開的數字格，其周圍插旗數**等於**該數字時，**左鍵點擊**或**雙擊**該數字格，將會自動翻開周圍未插旗的格子。</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 製作人資訊 -->
+        <div class="mt-8 text-center text-sm text-gray-500 pb-4">
+            資深遊戲工程師作品 - 製作人：超人
+        </div>
+
+    </div>
+
+    <script>
+        // 全局遊戲狀態
+        let ROWS = 9;
+        let COLS = 9;
+        let MINES = 10;
+        let board = []; // 儲存棋盤資料
+        
+        let gameStarted = false;
+        let gameOver = false;
+        let time = 0;
+        let timerInterval = null;
+        let cellsRevealed = 0; // 已翻開的非雷格數量
+        let safeCellsToWin = ROWS * COLS - MINES;
+
+        // 標記狀態: 0:未標記, 1:旗子, 2:問號
+        const MARK_NONE = 0;
+        const MARK_FLAG = 1;
+        const MARK_QUESTION = 2;
+
+        // 元素引用
+        const boardEl = document.getElementById('board');
+        const mineCounterEl = document.getElementById('mine-counter');
+        const timerEl = document.getElementById('timer');
+        const restartButton = document.getElementById('restart-button');
+        const gameStatusEl = document.getElementById('game-status');
+        const customSettingsEl = document.getElementById('custom-settings');
+        const customRowsInput = document.getElementById('custom-rows');
+        const customColsInput = document.getElementById('custom-cols');
+        const customMinesInput = document.getElementById('custom-mines');
+        const levelButtons = document.querySelectorAll('.level-btn');
+
+        // --- 初始化與設定管理 (使用 localStorage 存儲設定) ---
+
+        /**
+         * 載入並設定上次儲存的難度/自訂參數。
+         */
+        function loadSettings() {
+            const settings = JSON.parse(localStorage.getItem('minesweeperSettings')) || {
+                level: 'easy',
+                rows: 9,
+                cols: 9,
+                mines: 10
+            };
+            
+            // 應用設定
+            if (settings.level === 'custom') {
+                ROWS = settings.rows;
+                COLS = settings.cols;
+                MINES = settings.mines;
+                // 更新自訂輸入欄位的值
+                customRowsInput.value = ROWS;
+                customColsInput.value = COLS;
+                customMinesInput.value = MINES;
+                customSettingsEl.classList.remove('hidden');
+            } else {
+                setDifficulty(settings.level, false); // 不儲存，因為是載入儲存的設定
+                customSettingsEl.classList.add('hidden');
+            }
+            
+            // 更新按鈕樣式 (高亮當前難度)
+            levelButtons.forEach(btn => {
+                btn.classList.remove('ring-4', 'ring-yellow-400');
+                if (btn.dataset.level === settings.level) {
+                    btn.classList.add('ring-4', 'ring-yellow-400');
+                }
+            });
+
+            // 調整雷數最大值 (為了自訂模式)
+            const maxMines = Math.floor(ROWS * COLS * 0.9);
+            customMinesInput.max = maxMines;
+        }
+
+        /**
+         * 儲存當前的難度設定到 localStorage。
+         */
+        function saveSettings(level, r, c, m) {
+            const settings = { level, rows: r, cols: c, mines: m };
+            localStorage.setItem('minesweeperSettings', JSON.stringify(settings));
+        }
+
+        /**
+         * 根據難度字串設定遊戲尺寸和雷數。
+         * @param {string} level - 難度等級 ('easy', 'medium', 'hard', 'custom').
+         * @param {boolean} shouldSave - 是否應該儲存設定。
+         */
+        function setDifficulty(level, shouldSave = true) {
+            let r, c, m;
+            let currentLevel = level;
+
+            switch (level) {
+                case 'easy':
+                    r = 9; c = 9; m = 10;
+                    break;
+                case 'medium':
+                    r = 16; c = 16; m = 40;
+                    break;
+                case 'hard':
+                    r = 16; c = 30; m = 99; // 高級難度 (國際標準)
+                    break;
+                case 'custom':
+                    // 從輸入欄位讀取自訂值，並進行邊界檢查
+                    r = parseInt(customRowsInput.value) || 16;
+                    c = parseInt(customColsInput.value) || 16;
+                    
+                    // 確保 R/C 在 5 到 40 之間
+                    r = Math.min(Math.max(r, 5), 40);
+                    c = Math.min(Math.max(c, 5), 40);
+
+                    const maxMines = Math.floor(r * c * 0.9);
+                    m = parseInt(customMinesInput.value) || 40;
+                    m = Math.min(Math.max(m, 1), maxMines); // 確保雷數在 1 到最大上限之間
+                    
+                    // 更新輸入框，防止輸入無效值
+                    customRowsInput.value = r;
+                    customColsInput.value = c;
+                    customMinesInput.value = m;
+                    customMinesInput.max = maxMines;
+
+                    customSettingsEl.classList.remove('hidden');
+                    break;
+                default:
+                    return;
+            }
+
+            ROWS = r;
+            COLS = c;
+            MINES = m;
+            safeCellsToWin = ROWS * COLS - MINES;
+
+            // 更新難度按鈕樣式 (高亮當前選中按鈕)
+            levelButtons.forEach(btn => {
+                btn.classList.remove('ring-4', 'ring-yellow-400');
+                if (btn.dataset.level === currentLevel) {
+                    btn.classList.add('ring-4', 'ring-yellow-400');
+                }
+            });
+
+            if (currentLevel !== 'custom') {
+                 customSettingsEl.classList.add('hidden');
+            }
+            
+            if (shouldSave) {
+                saveSettings(currentLevel, r, c, m);
+                startGame(); // 更改難度後立即開始新遊戲
+            }
+        }
+
+        // --- 遊戲邏輯核心 ---
+
+        /**
+         * 獲取一個格子周圍 8 個鄰居的坐標。
+         */
+        function getNeighbors(r, c) {
+            const neighbors = [];
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue; // 排除自己
+                    const nr = r + dr;
+                    const nc = c + dc;
+                    // 檢查邊界
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                        neighbors.push({ r: nr, c: nc });
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        /**
+         * 創建棋盤數據結構。
+         */
+        function createBoardData() {
+            board = [];
+            for (let r = 0; r < ROWS; r++) {
+                board[r] = [];
+                for (let c = 0; c < COLS; c++) {
+                    board[r][c] = {
+                        isMine: false,      // 是否為地雷
+                        isRevealed: false,  // 是否已翻開
+                        neighborMines: 0,   // 周圍地雷數
+                        mark: MARK_NONE     // 標記狀態 (旗子/問號)
+                    };
+                }
+            }
+        }
+
+        /**
+         * 在第一次點擊後佈置地雷，並保證首點安全（安全區包含點擊點和其鄰居）。
+         * @param {number} startR - 第一次點擊的行。
+         * @param {number} startC - 第一次點擊的列。
+         */
+        function placeMines(startR, startC) {
+            const safeSpots = new Set();
+            safeSpots.add(`${startR},${startC}`);
+            
+            // 將鄰居也加入安全列表
+            getNeighbors(startR, startC).forEach(n => {
+                safeSpots.add(`${n.r},${n.c}`);
+            });
+
+            let minesPlaced = 0;
+
+            // 隨機佈置地雷，避開安全區
+            while (minesPlaced < MINES) {
+                const r = Math.floor(Math.random() * ROWS);
+                const c = Math.floor(Math.random() * COLS);
+                const cellKey = `${r},${c}`;
+
+                if (!board[r][c].isMine && !safeSpots.has(cellKey)) {
+                    board[r][c].isMine = true;
+                    minesPlaced++;
+                }
+            }
+            
+            calculateNeighborMines();
+            gameStarted = true;
+            timerInterval = setInterval(updateTimer, 1000);
+        }
+
+        /**
+         * 計算所有非雷格子的鄰近地雷數。
+         */
+        function calculateNeighborMines() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c].isMine) continue;
+
+                    let count = 0;
+                    getNeighbors(r, c).forEach(n => {
+                        if (board[n.r][n.c].isMine) {
+                            count++;
+                        }
+                    });
+                    board[r][c].neighborMines = count;
+                }
+            }
+        }
+
+        /**
+         * 遞迴展開相鄰的空白格子 (0-cells) (Flood Fill)。
+         * @param {number} r - 行。
+         * @param {number} c - 列。
+         */
+        function floodFill(r, c) {
+            const cell = board[r][c];
+
+            // 邊界條件：已翻開、是雷、或已插旗則停止
+            if (cell.isRevealed || cell.isMine || cell.mark === MARK_FLAG) {
+                return;
+            }
+
+            cell.isRevealed = true;
+            cellsRevealed++;
+            renderCell(r, c);
+
+            // 如果是 0，則繼續遞迴展開鄰居
+            if (cell.neighborMines === 0) {
+                getNeighbors(r, c).forEach(n => {
+                    floodFill(n.r, n.c);
+                });
+            }
+
+            checkWin();
+        }
+
+        /**
+         * 快速展開 (Chord)：檢查鄰居插旗數是否等於格子數字。
+         * @param {number} r - 行。
+         * @param {number} c - 列。
+         */
+        function handleChord(r, c) {
+            const cell = board[r][c];
+            if (!cell.isRevealed || cell.neighborMines === 0 || gameOver) return;
+
+            let flagCount = 0;
+            const neighbors = getNeighbors(r, c);
+            
+            // 計算鄰居插旗數
+            neighbors.forEach(n => {
+                if (board[n.r][n.c].mark === MARK_FLAG) {
+                    flagCount++;
+                }
+            });
+
+            // 只有當旗數等於數字時才執行自動展開
+            if (flagCount === cell.neighborMines) {
+                neighbors.forEach(n => {
+                    const neighborCell = board[n.r][n.c];
+                    // 翻開未揭露、且未插旗的格子
+                    if (!neighborCell.isRevealed && neighborCell.mark !== MARK_FLAG) {
+                        // 使用左鍵點擊處理，以觸發揭開或踩雷邏輯
+                        handleLeftClick(n.r, n.c);
+                    }
+                });
+            }
+        }
+
+
+        // --- UI 渲染與互動 ---
+
+        /**
+         * 渲染棋盤 HTML 結構。
+         */
+        function renderBoard() {
+            boardEl.innerHTML = '';
+            // 設定 CSS Grid 讓棋盤適應 COLS 數
+            boardEl.style.gridTemplateColumns = `repeat(${COLS}, minmax(0, 1fr))`;
+            
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cellEl = document.createElement('div');
+                    // 使用 cell-r-c 作為 ID
+                    cellEl.id = `cell-${r}-${c}`;
+                    cellEl.className = 'cell cell-unrevealed';
+                    cellEl.dataset.r = r;
+                    cellEl.dataset.c = c;
+                    
+                    const contentEl = document.createElement('div');
+                    contentEl.className = 'cell-content';
+                    cellEl.appendChild(contentEl);
+
+                    // 綁定事件：左鍵點擊（揭開）
+                    cellEl.addEventListener('click', () => handleLeftClick(r, c));
+                    
+                    // 綁定事件：右鍵/長按（標記）
+                    cellEl.addEventListener('contextmenu', (e) => {
+                        e.preventDefault(); // 阻止瀏覽器彈出選單
+                        handleRightClick(r, c);
+                    });
+
+                    // 綁定事件：左鍵雙擊進行快速展開（Chord）
+                    cellEl.addEventListener('dblclick', (e) => {
+                        e.preventDefault();
+                        handleChord(r, c);
+                    });
+                    
+                    // 綁定移動端長按
+                    setupMobileTouch(cellEl, r, c);
+
+                    boardEl.appendChild(cellEl);
+                }
+            }
+        }
+
+        /**
+         * 為手機端設置長按事件模擬右鍵（插旗/問號）。
+         */
+        function setupMobileTouch(cellEl, r, c) {
+            let touchStartTime = 0;
+            let touchTimer = null;
+            const LONG_PRESS_THRESHOLD = 500; // 0.5 秒
+
+            cellEl.addEventListener('touchstart', (e) => {
+                // 如果是多點觸控，忽略
+                if (e.touches.length > 1) return;
+                
+                touchStartTime = Date.now();
+                touchTimer = setTimeout(() => {
+                    // 長按超過閾值，觸發右鍵
+                    if (!gameOver && !board[r][c].isRevealed) {
+                         handleRightClick(r, c);
+                    }
+                    touchTimer = null; // 清除計時器
+                }, LONG_PRESS_THRESHOLD);
+            }, { passive: true }); // 使用 passive: true 提升滾動性能
+
+            cellEl.addEventListener('touchend', (e) => {
+                // 結束觸摸時清除長按計時器
+                if (touchTimer) {
+                    clearTimeout(touchTimer);
+                    touchTimer = null;
+                }
+            });
+            
+            // 觸摸移動時也應清除計時器，避免拖動時誤觸長按
+            cellEl.addEventListener('touchmove', () => {
+                 if (touchTimer) {
+                    clearTimeout(touchTimer);
+                    touchTimer = null;
+                }
+            });
+        }
+
+        /**
+         * 渲染單個格子的視覺狀態。
+         */
+        function renderCell(r, c) {
+            const cell = board[r][c];
+            const cellEl = document.getElementById(`cell-${r}-${c}`);
+            const contentEl = cellEl.querySelector('.cell-content');
+            
+            cellEl.className = 'cell';
+            contentEl.innerHTML = ''; // 清空內容
+
+            if (cell.isRevealed) {
+                // 揭開狀態
+                cellEl.classList.add('cell-revealed');
+                if (cell.isMine) {
+                    // 爆炸的雷
+                    cellEl.classList.add('cell-exploded');
+                    contentEl.innerHTML = '<i class="fas fa-burst"></i>'; // 使用爆炸圖示
+                } else if (cell.neighborMines > 0) {
+                    // 數字
+                    cellEl.classList.add(`cell-num-${cell.neighborMines}`);
+                    contentEl.textContent = cell.neighborMines;
+                }
+            } else {
+                // 未揭開狀態
+                cellEl.classList.add('cell-unrevealed');
+                
+                if (gameOver && cell.isMine && cell.mark !== MARK_FLAG) {
+                    // 遊戲結束時，顯示未標記的地雷
+                    cellEl.classList.add('cell-mine');
+                    contentEl.innerHTML = '<i class="fas fa-bomb"></i>';
+                } else if (gameOver && !cell.isMine && cell.mark === MARK_FLAG) {
+                    // 遊戲結束時，標錯的旗子 (X)
+                    cellEl.classList.add('bg-red-300', 'text-red-700');
+                    contentEl.innerHTML = '<i class="fas fa-times"></i>';
+                } else if (cell.mark === MARK_FLAG) {
+                    // 旗子
+                    cellEl.classList.add('cell-flag');
+                    contentEl.innerHTML = '<i class="fas fa-flag"></i>';
+                } else if (cell.mark === MARK_QUESTION) {
+                    // 問號
+                    cellEl.classList.add('cell-question');
+                    contentEl.textContent = '?';
+                }
+            }
+        }
+        
+        /**
+         * 處理左鍵點擊 (揭開格子)。
+         */
+        function handleLeftClick(r, c) {
+            if (gameOver) return;
+
+            const cell = board[r][c];
+
+            if (cell.isRevealed) {
+                // 如果已經揭開，嘗試快速展開 (Chord)
+                handleChord(r, c);
+                return;
+            }
+
+            // 尚未開始遊戲，先佈雷 (首點安全機制)
+            if (!gameStarted) {
+                placeMines(r, c);
+            }
+
+            if (cell.mark === MARK_FLAG) return; // 旗子保護
+
+            if (cell.isMine) {
+                // 踩到地雷，遊戲結束
+                endGame(false, r, c);
+                return;
+            }
+
+            // 揭開格子
+            floodFill(r, c);
+            
+            renderCell(r, c);
+            checkWin();
+        }
+
+        /**
+         * 處理右鍵點擊 (標記：旗子 -> 問號 -> 清除)。
+         */
+        function handleRightClick(r, c) {
+            if (gameOver || board[r][c].isRevealed) return;
+
+            const cell = board[r][c];
+            cell.mark = (cell.mark + 1) % 3; // 0 -> 1 (旗子) -> 2 (問號) -> 0 (無)
+
+            renderCell(r, c);
+            updateMineCounter();
+        }
+
+        // --- 遊戲狀態管理 ---
+
+        /**
+         * 更新剩餘雷數計數器 (MINES 減去旗子數量)。
+         */
+        function updateMineCounter() {
+            let flagCount = 0;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c].mark === MARK_FLAG) {
+                        flagCount++;
+                    }
+                }
+            }
+            const remaining = MINES - flagCount;
+            mineCounterEl.textContent = String(remaining).padStart(3, '0');
+        }
+
+        /**
+         * 更新計時器。
+         */
+        function updateTimer() {
+            time++;
+            // 最大計時 999 秒
+            if (time > 999) time = 999;
+            timerEl.textContent = String(time).padStart(3, '0');
+        }
+
+        /**
+         * 檢查遊戲是否勝利 (所有非雷格子都被揭開)。
+         */
+        function checkWin() {
+            if (cellsRevealed >= safeCellsToWin) {
+                endGame(true);
+            }
+        }
+
+        /**
+         * 結束遊戲，並顯示結果。
+         * @param {boolean} win - true 為勝利，false 為失敗。
+         * @param {number} [r] - 踩雷的行（僅失敗時）。
+         * @param {number} [c] - 踩雷的列（僅失敗時）。
+         */
+        function endGame(win, r = -1, c = -1) {
+            gameOver = true;
+            clearInterval(timerInterval);
+
+            // 顯示所有地雷狀態
+            for (let tr = 0; tr < ROWS; tr++) {
+                for (let tc = 0; tc < COLS; tc++) {
+                    const cell = board[tr][tc];
+                    if (cell.isMine) {
+                        if (tr === r && tc === c) {
+                            // 踩爆的雷
+                            renderCell(tr, tc);
+                        } else if (win) {
+                            // 勝利時，將未標記的雷自動顯示為旗子 (綠色對勾)
+                            const cellEl = document.getElementById(`cell-${tr}-${tc}`);
+                            cellEl.classList.remove('cell-unrevealed');
+                            cellEl.classList.add('cell-safe-mine');
+                            cellEl.querySelector('.cell-content').innerHTML = '<i class="fas fa-check"></i>';
+                        } else {
+                            // 失敗時，顯示所有未標記的地雷
+                            renderCell(tr, tc);
+                        }
+                    } else if (!win && cell.mark === MARK_FLAG) {
+                        // 失敗時，顯示標錯的旗子 (X)
+                        renderCell(tr, tc);
+                    }
+                    // 移除所有格子的點擊事件，防止繼續操作
+                    document.getElementById(`cell-${tr}-${tc}`).style.pointerEvents = 'none';
+                }
+            }
+            
+            // 更新狀態訊息和笑臉按鈕
+            if (win) {
+                gameStatusEl.textContent = `🎉 恭喜！您在 ${String(time).padStart(3, '0')} 秒內清除了所有地雷！`;
+                restartButton.innerHTML = '<i class="fas fa-grin-stars"></i>';
+            } else {
+                gameStatusEl.textContent = '💥 遊戲結束！您踩到地雷了！';
+                restartButton.innerHTML = '<i class="fas fa-dizzy"></i>';
+            }
+        }
+
+        /**
+         * 重新開始遊戲，重置所有狀態。
+         */
+        function startGame() {
+            // 重置狀態
+            clearInterval(timerInterval);
+            gameStarted = false;
+            gameOver = false;
+            time = 0;
+            cellsRevealed = 0;
+            
+            // 重新計算勝利所需的格子數
+            safeCellsToWin = ROWS * COLS - MINES;
+
+            //  UI 重置
+            timerEl.textContent = '000';
+            restartButton.innerHTML = '<i class="fas fa-smile"></i>';
+            gameStatusEl.textContent = '';
+            
+            // 數據初始化並渲染棋盤
+            createBoardData();
+            renderBoard();
+            updateMineCounter();
+        }
+
+        // --- 事件監聽器設定 ---
+
+        // 難度按鈕監聽
+        levelButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                // 點擊難度按鈕時，應用設定並儲存
+                setDifficulty(btn.dataset.level, true);
+            });
+        });
+        
+        // 套用自訂設定按鈕
+        document.getElementById('apply-custom').addEventListener('click', () => {
+            // 重新讀取輸入框的值，並重新設定難度
+            setDifficulty('custom', true);
+        });
+
+        // 重新開始按鈕
+        restartButton.addEventListener('click', startGame);
+
+        // 初始化
+        window.onload = () => {
